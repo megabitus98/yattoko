@@ -12,7 +12,7 @@ license = {text = "Apache-2.0"}
 dependencies = [
     "yt-dlp[default,curl-cffi]>=2026.10.26",
     "curl-cffi",
-    "kurigram[fast]==2.2.27",
+    "kurigram[fast]==2.2.28",
     "SQLAlchemy",
     "fakeredis",
     "redis",

@@ -118,9 +118,9 @@ jobs:
           printf '%s' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$version" > "$RUNNER_TEMP/release/url"
           echo "Release version: $version (previous: ${previous:-none})" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.8" # the uv image in the Dockerfile
+          version: "0.13.10" # the uv image in the Dockerfile
           enable-cache: "false"
 
       - name: Repository checks
@@ -177,9 +177,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the base commit's lock is compared
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.8"
+          version: "0.13.10"
           enable-cache: "false"
 
       - name: Audit the lock against its base
