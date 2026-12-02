@@ -2,6 +2,7 @@ import importlib
 import os
 import socket
 import sys
+from importlib.metadata import version
 
 import pytest
 
@@ -11,7 +12,7 @@ def test_imports():
     import pyrogram
     import yt_dlp  # noqa: F401
 
-    assert pyrogram.__version__ == "2.2.27"
+    assert pyrogram.__version__ == version("kurigram")
 
 
 def test_selfcheck_reports_versions():
@@ -19,7 +20,7 @@ def test_selfcheck_reports_versions():
 
     result = run_selfcheck()
     assert {"yt_dlp", "curl_cffi", "kurigram", "impersonation", "data_writable", "tmp_writable", "ok"} <= result.keys()
-    assert result["kurigram"] == "2.2.27"
+    assert result["kurigram"] == version("kurigram")
     assert result["impersonation"] is True
     assert result["ok"] is True
 
