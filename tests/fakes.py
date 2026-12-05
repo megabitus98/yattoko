@@ -39,6 +39,7 @@ def fake_message(text, user_id=2, chat_type=enums.ChatType.PRIVATE, chat_id=None
         # returns the sent message, on which every method (delete, edit_text) is a no-op
         reply_text=lambda reply, **kwargs: replies.append(reply) or FakeClient(),
         stop_propagation=stop_propagation,
+        outgoing=False,
     )
     return message, replies
 

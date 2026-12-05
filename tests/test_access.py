@@ -38,6 +38,15 @@ def test_stranger_gets_id_reply_once():
     assert throttle.should_reply(99, 24 * 3600)
 
 
+def test_own_outgoing_message_dropped_without_reply():
+    # another session of the bot (a test client) sends to a user; this session sees it with the bot as sender
+    message, replies = fake_message("hi", user_id=99)
+    message.outgoing = True
+    with pytest.raises(StopPropagation):
+        access.guard_message(FakeClient(), message)
+    assert replies == []
+
+
 def test_owner_always_allowed(monkeypatch):
     monkeypatch.setattr(access, "OWNERS", frozenset({1}))
     monkeypatch.setattr(access, "AUTHORIZED_USERS", frozenset({2}))

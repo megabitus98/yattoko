@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - access.py
-# Modified 2026 by megabitus98 (fork): new file, one fail-closed access guard for every update, pre-checkout queries guarded too (ENABLE_VIP payments)
+# Modified 2026 by megabitus98 (fork): new file, one fail-closed access guard for every update, pre-checkout queries guarded too (ENABLE_VIP payments), the bot's own messages (sent from another session of it) dropped without a reply
 
 import logging
 import threading
@@ -51,7 +51,9 @@ def guard_message(client, message) -> None:
         private = message.chat.type == enums.ChatType.PRIVATE
         if user is not None and (private or ENABLE_GROUPS) and _allowed(user.id):
             return None
-        if user is not None and private and _denials.should_reply(user.id, time.time()):
+        # outgoing: the bot's own message, sent from another session of it (a test client); never answered,
+        # or the denial (with the bot's own ID) lands in that user's chat
+        if user is not None and private and not message.outgoing and _denials.should_reply(user.id, time.time()):
             message.reply_text(BotText.denied.format(user_id=user.id))
     except Exception:
         logging.exception("Access guard error, message dropped")
