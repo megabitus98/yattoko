@@ -4,7 +4,7 @@
 # ytdlbot - constant.py
 # 8/16/21 16:59
 #
-# Modified 2026 by megabitus98 (fork): BotText.disabled for switched-off features, BotText.denied and BotText.no_link, generic BotText.error, English texts for every user-facing string, /about credits both upstream repositories, per-kind download error texts, quality button labels, flood-wait file name, BotText.refused, BotText.queued and BotText.too_large, owner notice texts, upstream's quota and payment texts (ENABLE_VIP), about_version and owner_updated
+# Modified 2026 by megabitus98 (fork): BotText.disabled for switched-off features, BotText.denied and BotText.no_link, generic BotText.error, English texts for every user-facing string, /about credits both upstream repositories, per-kind download error texts, quality button labels, flood-wait file name, BotText.refused, BotText.queued and BotText.too_large, owner notice texts, upstream's quota and payment texts (ENABLE_VIP), about_version and owner_updated, BotText.slideshow
 
 __author__ = "Benny <benny.think@gmail.com>"
 
@@ -61,6 +61,7 @@ class BotText:
 
     downloading = "▶️ Downloading..."
     converting = "🔄 Converting the video so it plays on every device..."
+    slideshow = "🎞 Making a video of the photos..."
 
     uploading = "📤 Uploading..."
 
@@ -137,6 +138,7 @@ I work with YouTube, Shorts, TikTok, Instagram and the other [sites yt-dlp suppo
 → The original audio track, unless the owner set a preferred language
 → Thumbnail and metadata embedded in the file
 → Long videos may come in a lower resolution to stay under Telegram's 2 GB limit
+→ TikTok photo posts: the photos, then a video of them with the sound
 
 <b>Not supported</b>
 → Playlists, channels and live streams

@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - sites.py
-# Modified 2026 by megabitus98 (fork): new file, the site of a URL from yt-dlp's extractors (cookie file name, display name)
+# Modified 2026 by megabitus98 (fork): new file, the site of a URL from yt-dlp's extractors (cookie file name, display name), tiktokv.com links are TikTok
 
 from urllib.parse import urlparse
 
@@ -18,6 +18,7 @@ _HOSTS = {
     "instagram.com": "instagram",
     "instagr.am": "instagram",
     "tiktok.com": "tiktok",
+    "tiktokv.com": "tiktok",  # share/photo links: no stock extractor knows them (engine/tiktok.py does)
 }
 
 

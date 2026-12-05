@@ -81,6 +81,7 @@ def test_upload_tries_methods_in_order():
     dl._format, dl._chat_id, dl._url, dl._quality, dl._vcodec = "video", 1, "u", "q", "v"
     dl._video_key = "test-upload-order"  # the file_id goes into the shared in-process cache
     dl._bot_msg = SimpleNamespace(edit_text=lambda text: None)
+    dl._photo_ids = []
     calls = []
 
     def send(**kwargs):

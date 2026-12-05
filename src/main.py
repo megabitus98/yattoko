@@ -4,7 +4,7 @@
 # ytdlbot - new.py
 # 8/14/21 14:37
 #
-# Modified 2026 by megabitus98 (fork): handler_table()/create_app() instead of a module-level client, --self-check, no quote= (kurigram 2.2.27), env feature switches, access guard at group -1, first URL in the message, anchored settings callbacks saved by user ID, session in DATA_DIR, refuse TMPFILE_PATH overlapping DATA_DIR, BotText.error instead of exception text in replies, English texts from config.constant, download failures replied per kind (engine.errors), /about without link preview, every settings button labelled from BotText.buttons, no URL-based playlist check (engine.generic.attempt refuses playlists after extraction), downloads handed to a JobQueue of MAX_PARALLEL_JOBS with queue positions, heartbeat for the probes, /stats uptime from create_app(), owner notices (impersonation check at startup, login_required/blocked from the handlers), FloodWait retried by a timer instead of a sleeping worker, each owner messaged separately, upstream's /buy, Telegram payment handlers and daily free-quota reset restored behind ENABLE_VIP (anchored buy callbacks priced from BUY_CHOICES), version in /about, update announcement at startup
+# Modified 2026 by megabitus98 (fork): handler_table()/create_app() instead of a module-level client, --self-check, no quote= (kurigram 2.2.27), env feature switches, access guard at group -1, first URL in the message, anchored settings callbacks saved by user ID, session in DATA_DIR, refuse TMPFILE_PATH overlapping DATA_DIR, BotText.error instead of exception text in replies, English texts from config.constant, download failures replied per kind (engine.errors), /about without link preview, every settings button labelled from BotText.buttons, no URL-based playlist check (engine.generic.attempt refuses playlists after extraction), downloads handed to a JobQueue of MAX_PARALLEL_JOBS with queue positions, heartbeat for the probes, /stats uptime from create_app(), owner notices (impersonation check at startup, login_required/blocked from the handlers), FloodWait retried by a timer instead of a sleeping worker, each owner messaged separately, upstream's /buy, Telegram payment handlers and daily free-quota reset restored behind ENABLE_VIP (anchored buy callbacks priced from BUY_CHOICES), version in /about, update announcement at startup, flood waits up to 60 s slept through in place and one re-run after a longer one
 
 __author__ = "Benny <benny.think@gmail.com>"
 
@@ -355,12 +355,15 @@ def submit_download(
     # since the handler has returned by then.
     bot_msg = message.reply_text(first_text)
 
-    def job():
+    def job(rerun: bool = False):
         try:
             entrance(client, bot_msg, url)
         except pyrogram.errors.Flood as e:
-            # JOBS is looked up when the timer fires
-            flood_wait(client, message, e, retry=lambda: JOBS.submit(job))
+            # Waits up to the client's sleep_threshold were slept through in place. A longer one re-runs the job
+            # once (a TikTok photo post sends its photos again); a second one only tells the user to wait.
+            # JOBS is looked up when the timer fires.
+            retry = None if rerun else lambda: JOBS.submit(lambda: job(rerun=True))
+            flood_wait(client, message, e, retry=retry)
         except Exception as e:
             reply_error(client, message, url, e)
             bot_msg.delete()
@@ -523,7 +526,11 @@ def create_app() -> Client:
     global started_at, scheduler
     started_at = time.time()
     # the session file lives on the data volume next to the database, not in the image
-    app = Client("main", APP_ID, APP_HASH, bot_token=BOT_TOKEN, workers=WORKERS, workdir=DATA_DIR)
+    # sleep_threshold: a flood wait up to 60 s is slept through inside the send (kurigram's default is 10 s), so the
+    # job goes on where it stopped instead of re-running; file part uploads keep kurigram's own 10 s
+    app = Client(
+        "main", APP_ID, APP_HASH, bot_token=BOT_TOKEN, workers=WORKERS, workdir=DATA_DIR, sleep_threshold=60
+    )
     for handler_cls, callback, handler_filters, group in handler_table():
         app.add_handler(handler_cls(callback, handler_filters), group)
     if ENABLE_VIP:

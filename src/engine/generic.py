@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - generic.py
-# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py)
+# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py), TikTok photo posts: /photo/ links read by engine/tiktok.py, photos saved next to the sound and sent with a slideshow video of them
 
 import logging
 import os
@@ -29,7 +29,7 @@ from config import (
     REENCODE_MAX_SECONDS,
 )
 
-from engine import transcode
+from engine import tiktok, transcode
 from engine.base import BaseDownloader
 from engine.cookies import cookie_options, instagram_session_present
 from engine.errors import RefusedContent, classify, tell_owners
@@ -145,6 +145,8 @@ def attempt(
     }
     cookies = cookie_options(Path(COOKIES_DIR), site)
     with yt_dlp.YoutubeDL(params | cookies) as ydl:
+        # takes the stock TikTok extractor's place: /photo/ links too, and a photo post's photo URLs
+        ydl.add_info_extractor(tiktok.TikTokIE())
         # yt-dlp's Instagram extractor drops sessionid from the jar when the cookies no longer work
         session = bool(cookies) and site == "instagram" and instagram_session_present(ydl)
         try:
@@ -166,7 +168,11 @@ def attempt(
             if choose and (picked := choose(info)):
                 ydl.params.update(picked)
                 ydl.format_selector = ydl.build_format_selector(picked["format"])
-            return ydl.process_ie_result(info, download=True)
+            result = ydl.process_ie_result(info, download=True)
+            # a TikTok photo post: yt-dlp downloaded its sound, the photos come through the same exit
+            if photos := info.get("_photos"):
+                tiktok.save_photos(ydl, photos, tmpdir / tiktok.PHOTO_DIR)
+            return result
         finally:
             # failed or not, and before close() writes the jar to the scratch copy
             if session and on_cookies_expired and not instagram_session_present(ydl):
@@ -291,7 +297,8 @@ class YoutubeDownload(BaseDownloader):
     def _attempt(self, site: str, exit: str, ydl_opts: dict, tmpdir: Path, choose=None):
         self._quality_first = False  # _choose() sets it when it picks the quality-first options
         self._video_formats_offered = 0  # and this, from the extracted format list
-        attempt(
+        # the result names the downloaded file (requested_downloads), which a photo post's video needs
+        self._result = attempt(
             self._url,
             site,
             exit,
@@ -369,15 +376,47 @@ class YoutubeDownload(BaseDownloader):
             # reach classify() through __context__
             raise JobTimeout()
 
-    def _say_converting(self):
+    def _say_converting(self, text: str = BotText.converting):
         # A conversion can take a minute; without this the progress message looks stuck at 100 %.
         # Straight to the message: edit_text() drops edits within 5 s of the last progress update.
         try:
-            self._bot_msg.edit_text(BotText.converting)
+            self._bot_msg.edit_text(text)
         except Exception:
             logging.warning("Could not show the converting message", exc_info=True)
 
     def _start(self):
         # start download and upload, no cache hit
         self._download_fitting()
+        if (photo_dir := Path(self._tempdir.name) / tiktok.PHOTO_DIR).is_dir():
+            self._photo_post(photo_dir)
         self._upload()
+
+    def _photo_post(self, photo_dir: Path):
+        # A TikTok photo post: the video of its photos over its sound is made first, so a failure sends nothing;
+        # then the photos, and _upload() sends the video. With the audio setting only the sound goes.
+        # ponytail: a flood wait over 60 s in _upload() re-runs the job once, so the photos come once more
+        photos = sorted(photo_dir.iterdir())
+        if self._format != "audio":
+            sound = Path(self._result["requested_downloads"][0]["filepath"])
+            video = sound.with_name(f"{sound.stem}.slideshow.mp4")
+            remaining = self._deadline - time.monotonic()
+            if remaining <= 0:
+                raise JobTimeout()
+            self._say_converting(BotText.slideshow)
+            failure = None
+            try:
+                transcode.slideshow(photos, sound, video, remaining)
+            except subprocess.TimeoutExpired:
+                failure = JobTimeout()
+            except (transcode.ConversionFailed, subprocess.CalledProcessError) as e:
+                logging.error("Making the slideshow failed: %s", e)
+                failure = RuntimeError("Making the slideshow failed")
+            if failure:
+                # raised outside the except block, as in _convert(): the ffmpeg and ffprobe command lines hold
+                # the title, which must not decide the reply or an owner notice through __context__
+                raise failure
+            self._send_photos(photos)
+            sound.unlink()
+            # _upload() and get_metadata() send what the job dir holds: the video alone
+            video.replace(sound.with_suffix(".mp4"))
+        shutil.rmtree(photo_dir)

@@ -289,6 +289,39 @@ def test_flood_wait_retries_later(monkeypatch):
     assert runs == ["https://youtu.be/abc"] * 2
 
 
+def test_flood_reruns_the_job_only_once(monkeypatch):
+    # every run re-sends what it sent before the flood (a photo post's photos), so a second flood ends it
+    timers = []
+
+    class FakeTimer:
+        def __init__(self, interval, function):
+            self.function = function
+            timers.append(self)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(main.threading, "Timer", FakeTimer)
+    runs = []
+
+    def entrance(client, bot_msg, url):
+        runs.append(url)
+        raise pyrogram.errors.FloodWait(value=90)
+
+    monkeypatch.setattr(main, "youtube_entrance", entrance)
+    message, _ = fake_message("https://youtu.be/abc")
+    documents = []
+    message.reply_document = lambda document, caption=None, **kwargs: documents.append(caption)
+    main.download_handler(FakeClient(), message)
+    timers.pop().function()  # the re-run floods as well
+    assert len(runs) == 2 and timers == []
+    assert documents == [BotText.flood_wait.format(90)] * 2
+
+
+def test_client_sleeps_through_short_flood_waits():
+    assert main.create_app().sleep_threshold == 60
+
+
 def test_flood_without_number_still_retries(monkeypatch):
     # FLOOD_SKIP_FAILED_WAIT and a bare Flood carry no seconds; Timer(None) would never fire
     timers = []

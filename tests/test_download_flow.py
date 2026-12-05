@@ -41,6 +41,9 @@ def fake_ydl(monkeypatch):
         def build_format_selector(self, spec):
             return ("selector", spec)
 
+        def add_info_extractor(self, ie):
+            self.calls.append(("add_info_extractor", type(ie).__name__))
+
         def process_ie_result(self, info, download=True, extra_info=None):
             self.calls.append(("process_ie_result", info, download))
             return info
@@ -91,6 +94,7 @@ def test_single_video_downloads_in_same_instance(fake_ydl, tmp_path):
     [ydl] = fake_ydl.instances
     # extracted without processing (a channel's entries are not walked), then downloaded in that instance
     assert ydl.calls == [
+        ("add_info_extractor", "TikTokIE"),  # engine/tiktok.py, in the stock TikTok extractor's place
         ("extract_info", url, False, False),
         ("process_ie_result", VIDEO, True),
     ]

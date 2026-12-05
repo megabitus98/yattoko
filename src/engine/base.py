@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - types.py
-# Modified 2026 by megabitus98 (fork): upload fallback loop for kurigram 2.2.27 (save_file raises), English texts from config.constant, download failures logged, classified and shown once in the progress message, settings read by the requesting user's ID, BotText.refused for playlists and live streams, host check first, size, scratch budget and time limits in download_hook, one retry a quality lower for an oversized file, shared file_id cache keyed with SponsorBlock, owner notice after a login_required or blocked reply, upstream's quota check and use restored behind ENABLE_VIP, file cache errors count as a miss and entries expire after CACHE_TTL
+# Modified 2026 by megabitus98 (fork): upload fallback loop for kurigram 2.2.27 (save_file raises), English texts from config.constant, download failures logged, classified and shown once in the progress message, settings read by the requesting user's ID, BotText.refused for playlists and live streams, host check first, size, scratch budget and time limits in download_hook, one retry a quality lower for an oversized file, shared file_id cache keyed with SponsorBlock, owner notice after a login_required or blocked reply, upstream's quota check and use restored behind ENABLE_VIP, file cache errors count as a miss and entries expire after CACHE_TTL, photo albums (a TikTok photo post's photos) sent and cached next to the file, a FloodWait in the send fallback loop goes up to the job's re-run
 
 import hashlib
 import json
@@ -52,6 +52,7 @@ from engine.jobs import JobTimeout, TooLarge
 from utils import debounce, dir_size, netcheck
 
 # highest first, as in /settings; an oversized file is downloaded once more one step lower
+ALBUM_SIZE = 10  # Telegram's most photos in one album
 CACHE_TTL = 30 * 24 * 3600  # seconds; a shared Redis without eviction must not keep file_ids forever
 QUALITIES = ("1440p", "1080p", "720p", "480p", "240p")
 
@@ -93,6 +94,8 @@ class BaseDownloader(ABC):
         self._bot_msg: Types.Message = bot_msg
         # every exit a download went through, for the owner notice
         self._exits_tried: list[str] = []
+        # file_ids of the photos sent before the file (a TikTok photo post), cached with it
+        self._photo_ids: list[str] = []
         # settings are saved per user (main.save_setting); in a group the chat ID is the group's
         self._quality = get_quality_settings(self._from_user)
         self._vcodec = get_vcodec_settings(self._from_user)
@@ -223,6 +226,17 @@ class BaseDownloader(ABC):
 
             return self._methods[_type](**send_args)
 
+    def _send_photos(self, photos: list) -> None:
+        # photos: paths, or file_ids from the cache. An album needs at least two, so a last single one goes alone.
+        self._client.send_chat_action(self._chat_id, enums.ChatAction.UPLOAD_PHOTO)
+        for first in range(0, len(photos), ALBUM_SIZE):
+            batch = [str(photo) for photo in photos[first : first + ALBUM_SIZE]]
+            if len(batch) == 1:
+                sent = [self._client.send_photo(self._chat_id, batch[0])]
+            else:
+                sent = self._client.send_media_group(self._chat_id, [types.InputMediaPhoto(photo) for photo in batch])
+            self._photo_ids += [message.photo.file_id for message in sent if message and message.photo]
+
     def get_metadata(self):
         files = list(Path(self._tempdir.name).glob("*"))
         if not files:
@@ -306,6 +320,8 @@ class BaseDownloader(ABC):
                         _type=method,
                         **current_meta,
                     )
+                except errors.Flood:
+                    raise  # the other methods would meet the same wait; main.submit_download() re-runs the job
                 except Exception as e:
                     last_error = e
                     logging.error("Sending as %s failed: %s", method, e)
@@ -325,6 +341,8 @@ class BaseDownloader(ABC):
             "file_id": json.dumps([getattr(obj, "file_id", None)]),
             "meta": json.dumps({k: v for k, v in meta.items() if k != "thumb"}, ensure_ascii=False),
         }
+        if self._photo_ids:
+            mapping["photos"] = json.dumps(self._photo_ids)
 
         self._set_video_cache(mapping)
         # change progress bar to done
@@ -379,6 +397,8 @@ class BaseDownloader(ABC):
                 logging.info("Cache hit for %s", self._url)
                 meta, file_id = json.loads(cache["meta"]), json.loads(cache["file_id"])
                 meta["cache"] = True
+                if photos := cache.get("photos"):
+                    self._send_photos(json.loads(photos))
                 self._upload(file_id, meta)
             else:
                 self._start()

@@ -158,3 +158,86 @@ def test_ffmpeg_error_leaves_the_source(tmp_path, monkeypatch):
         transcode.to_h264(clip, max_side=1440, max_seconds=300, timeout=60)
     assert clip.read_bytes() == before
     assert sorted(p.name for p in tmp_path.iterdir()) == ["clip.mp4", "cover.jpg"]
+
+
+def solid(tmp_path: Path, name: str, colour: str, size: str) -> Path:
+    path = tmp_path / name
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={colour}:s={size}", "-frames:v", "1", path], check=True)
+    return path
+
+
+def tone(tmp_path: Path, seconds: float) -> Path:
+    path = tmp_path / "sound.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", path], check=True)
+    return path
+
+
+def colour_at(video: Path, seconds: float, x: int, y: int) -> str:
+    rgb = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", str(seconds), "-i", video, "-frames:v", "1", "-vf", f"format=rgb24,crop=1:1:{x}:{y}",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    names = {"red": (255, 0, 0), "green": (0, 128, 0), "blue": (0, 0, 255), "black": (0, 0, 0)}
+    return next(name for name, want in names.items() if all(abs(a - b) < 60 for a, b in zip(rgb, want)))
+
+
+def lengths(path: Path) -> dict:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,duration",
+                          "-of", "json", path], capture_output=True, text=True, check=True).stdout
+    return {s["codec_type"]: s for s in json.loads(out)["streams"]}
+
+
+def test_slideshow_shows_each_photo_for_its_share_and_slides_left(tmp_path):
+    # a portrait, a square and a landscape photo over 6 s of sound: 2 s each, a 0.5 s slide at 2 s and 4 s
+    photos = [solid(tmp_path, "1.jpg", "red", "40x60"), solid(tmp_path, "2.jpg", "green", "80x80"), solid(tmp_path, "3.png", "blue", "60x40")]
+    out = tmp_path / "out.mp4"
+    transcode.slideshow(photos, tone(tmp_path, 6), out, timeout=60, size=(32, 64), fps=10)
+    found = lengths(out)
+    assert (found["video"]["codec_name"], found["video"]["width"], found["video"]["height"]) == ("h264", 32, 64)
+    assert found["audio"]["codec_name"] == "aac"
+    assert abs(float(found["video"]["duration"]) - 6) < 0.2
+    assert [colour_at(out, t, 16, 32) for t in (1, 3, 5)] == ["red", "green", "blue"]
+    # halfway through the first slide: the red photo leaves to the left, the green one comes in from the right
+    assert (colour_at(out, 2.25, 8, 32), colour_at(out, 2.25, 24, 32)) == ("red", "green")
+    assert colour_at(out, 3, 16, 4) == "black"  # the square photo fitted in the 32x64 screen, black above
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["1.jpg", "2.jpg", "3.png", "out.mp4", "sound.mp3"]
+
+
+def test_slideshow_of_one_photo(tmp_path):
+    # hstack needs two inputs; one photo is shown for the whole sound
+    out = tmp_path / "out.mp4"
+    transcode.slideshow([solid(tmp_path, "1.jpg", "red", "40x60")], tone(tmp_path, 2), out, timeout=60, size=(32, 64), fps=10)
+    assert abs(float(lengths(out)["video"]["duration"]) - 2) < 0.2
+    assert colour_at(out, 1.5, 16, 32) == "red"
+
+
+def test_slideshow_repeats_a_short_sound(tmp_path):
+    # four photos and 2 s of sound: each photo gets MIN_PHOTO_SECONDS and the sound plays again
+    photos = [solid(tmp_path, f"{n}.jpg", colour, "40x60") for n, colour in enumerate(("red", "green", "blue", "red"))]
+    out = tmp_path / "out.mp4"
+    transcode.slideshow(photos, tone(tmp_path, 2), out, timeout=60, size=(32, 64), fps=10)
+    found = lengths(out)
+    want = 4 * transcode.MIN_PHOTO_SECONDS
+    assert abs(float(found["video"]["duration"]) - want) < 0.2
+    assert abs(float(found["audio"]["duration"]) - want) < 0.2
+    assert colour_at(out, 2.2, 16, 32) == "green"
+
+
+def test_slideshow_failure_leaves_no_file(tmp_path):
+    broken = tmp_path / "1.jpg"
+    broken.write_bytes(b"not a picture")
+    out = tmp_path / "out.mp4"
+    with pytest.raises(transcode.ConversionFailed):
+        transcode.slideshow([broken, broken], tone(tmp_path, 2), out, timeout=60, size=(32, 64), fps=10)
+    assert not out.exists()
+
+
+def test_slideshow_with_a_photo_without_frame_rate(tmp_path):
+    # an AVIF (HEIC alike) photo has no frame rate; without explicit timestamps loop repeated it at 0 s forever
+    avif = tmp_path / "2.avif"
+    made = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=green:s=40x60", "-frames:v", "1",
+                           "-c:v", "libaom-av1", "-still-picture", "1", avif], capture_output=True)
+    if made.returncode:
+        pytest.skip("this ffmpeg has no AV1 encoder")
+    out = tmp_path / "out.mp4"
+    transcode.slideshow([solid(tmp_path, "1.jpg", "red", "40x60"), avif], tone(tmp_path, 4), out, timeout=30, size=(32, 64), fps=10)
+    assert [colour_at(out, t, 16, 32) for t in (1, 3)] == ["red", "green"]
