@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - tiktok.py
-# Modified 2026 by megabitus98 (fork): new file, TikTok photo posts: yt-dlp's TikTok extractor also for /photo/ links, keeping the photo URLs and their mirrors, the sound's extension from its URL when TikTok gives no mime_type, and the photo download
+# Modified 2026 by megabitus98 (fork): new file, TikTok photo posts: yt-dlp's TikTok extractor also for /photo/ links, keeping the photo URLs and their mirrors, the sound's extension from its URL when TikTok gives no mime_type, and the photo download (also for Instagram's photos)
 
 from pathlib import Path
 
@@ -64,7 +64,8 @@ class TikTokIE(StockTikTokIE):
         return info
 
 
-def save_photos(ydl, photos: list[list[str]], folder: Path) -> list[Path]:
+def save_photos(ydl, photos: list[list[str]], folder: Path, *, referer: str) -> list[Path]:
+    # A photo post's photos (TikTok, and Instagram through engine/instagram.py), the referer being the post's site.
     # Through the same YoutubeDL as the sound: same exit, cookies and socket timeout. When a URL fails
     # (urlopen does not retry), the photo's next mirror is tried; the last one's error goes up.
     folder.mkdir()
@@ -73,7 +74,7 @@ def save_photos(ydl, photos: list[list[str]], folder: Path) -> list[Path]:
         for url in urls:
             try:
                 with ydl.urlopen(
-                    Request(url, headers={"Referer": "https://www.tiktok.com/"})
+                    Request(url, headers={"Referer": referer})
                 ) as response:
                     data = response.read(MAX_PHOTO_BYTES + 1)
                 break

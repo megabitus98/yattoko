@@ -139,6 +139,7 @@ I work with YouTube, Shorts, TikTok, Instagram and the other [sites yt-dlp suppo
 → Thumbnail and metadata embedded in the file
 → Long videos may come in a lower resolution to stay under Telegram's 2 GB limit
 → TikTok photo posts: the photos, then a video of them with the sound
+→ Instagram posts of photos: the photos
 
 <b>Not supported</b>
 → Playlists, channels and live streams

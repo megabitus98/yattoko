@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - generic.py
-# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py), TikTok photo posts: /photo/ links read by engine/tiktok.py, photos saved next to the sound and sent with a slideshow video of them
+# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py), TikTok photo posts: /photo/ links read by engine/tiktok.py, photos saved next to the sound and sent with a slideshow video of them, Instagram posts of photos only (engine/instagram.py) sent as their photos
 
 import logging
 import os
@@ -29,7 +29,7 @@ from config import (
     REENCODE_MAX_SECONDS,
 )
 
-from engine import tiktok, transcode
+from engine import instagram, tiktok, transcode
 from engine.base import BaseDownloader
 from engine.cookies import cookie_options, instagram_session_present
 from engine.errors import RefusedContent, classify, tell_owners
@@ -147,6 +147,8 @@ def attempt(
     with yt_dlp.YoutubeDL(params | cookies) as ydl:
         # takes the stock TikTok extractor's place: /photo/ links too, and a photo post's photo URLs
         ydl.add_info_extractor(tiktok.TikTokIE())
+        # and the stock Instagram one's: a post of photos only gives its photo URLs instead of an error
+        ydl.add_info_extractor(instagram.InstagramIE())
         # yt-dlp's Instagram extractor drops sessionid from the jar when the cookies no longer work
         session = bool(cookies) and site == "instagram" and instagram_session_present(ydl)
         try:
@@ -163,15 +165,20 @@ def attempt(
                 raise yt_dlp.utils.DownloadError("Nothing extracted")
             if info.get("_type") in ("playlist", "multi_video") or _is_live(info):
                 raise RefusedContent()
-            # choose(info) may pick other format options once the duration is known. yt-dlp reads
-            # format_sort when it sorts, but builds the format selector when the instance is created.
-            if choose and (picked := choose(info)):
-                ydl.params.update(picked)
-                ydl.format_selector = ydl.build_format_selector(picked["format"])
-            result = ydl.process_ie_result(info, download=True)
-            # a TikTok photo post: yt-dlp downloaded its sound, the photos come through the same exit
-            if photos := info.get("_photos"):
-                tiktok.save_photos(ydl, photos, tmpdir / tiktok.PHOTO_DIR)
+            photos = info.get("_photos")
+            if photos and not info.get("formats"):
+                result = info  # photos only (an Instagram post): nothing for yt-dlp to download
+            else:
+                # choose(info) may pick other format options once the duration is known. yt-dlp reads
+                # format_sort when it sorts, but builds the format selector when the instance is created.
+                if choose and (picked := choose(info)):
+                    ydl.params.update(picked)
+                    ydl.format_selector = ydl.build_format_selector(picked["format"])
+                result = ydl.process_ie_result(info, download=True)
+            # a photo post: the photos come through the same exit, after a TikTok post's sound
+            if photos:
+                # the post's own site as the referer: site is "tiktok" or "instagram" (sites.py), the only extractors with _photos
+                tiktok.save_photos(ydl, photos, tmpdir / tiktok.PHOTO_DIR, referer=f"https://www.{site}.com/")
             return result
         finally:
             # failed or not, and before close() writes the jar to the scratch copy
@@ -394,10 +401,15 @@ class YoutubeDownload(BaseDownloader):
     def _photo_post(self, photo_dir: Path):
         # A TikTok photo post: the video of its photos over its sound is made first, so a failure sends nothing;
         # then the photos, and _upload() sends the video. With the audio setting only the sound goes.
+        # An Instagram post of photos only has no sound: its photos go, whatever the format setting, and _upload()
+        # finds no file.
         # ponytail: a flood wait over 60 s in _upload() re-runs the job once, so the photos come once more
         photos = sorted(photo_dir.iterdir())
-        if self._format != "audio":
-            sound = Path(self._result["requested_downloads"][0]["filepath"])
+        downloads = self._result.get("requested_downloads")
+        if not downloads:
+            self._send_photos(photos)
+        elif self._format != "audio":
+            sound = Path(downloads[0]["filepath"])
             video = sound.with_name(f"{sound.stem}.slideshow.mp4")
             remaining = self._deadline - time.monotonic()
             if remaining <= 0:

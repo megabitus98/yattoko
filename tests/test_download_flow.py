@@ -95,6 +95,7 @@ def test_single_video_downloads_in_same_instance(fake_ydl, tmp_path):
     # extracted without processing (a channel's entries are not walked), then downloaded in that instance
     assert ydl.calls == [
         ("add_info_extractor", "TikTokIE"),  # engine/tiktok.py, in the stock TikTok extractor's place
+        ("add_info_extractor", "InstagramIE"),  # engine/instagram.py, likewise
         ("extract_info", url, False, False),
         ("process_ie_result", VIDEO, True),
     ]

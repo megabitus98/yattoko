@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - types.py
-# Modified 2026 by megabitus98 (fork): upload fallback loop for kurigram 2.2.27 (save_file raises), English texts from config.constant, download failures logged, classified and shown once in the progress message, settings read by the requesting user's ID, BotText.refused for playlists and live streams, host check first, size, scratch budget and time limits in download_hook, one retry a quality lower for an oversized file, shared file_id cache keyed with SponsorBlock, owner notice after a login_required or blocked reply, upstream's quota check and use restored behind ENABLE_VIP, file cache errors count as a miss and entries expire after CACHE_TTL, photo albums (a TikTok photo post's photos) sent and cached next to the file, a FloodWait in the send fallback loop goes up to the job's re-run
+# Modified 2026 by megabitus98 (fork): upload fallback loop for kurigram 2.2.27 (save_file raises), English texts from config.constant, download failures logged, classified and shown once in the progress message, settings read by the requesting user's ID, BotText.refused for playlists and live streams, host check first, size, scratch budget and time limits in download_hook, one retry a quality lower for an oversized file, shared file_id cache keyed with SponsorBlock, owner notice after a login_required or blocked reply, upstream's quota check and use restored behind ENABLE_VIP, file cache errors count as a miss and entries expire after CACHE_TTL, photo albums (a TikTok photo post's photos) sent and cached next to the file, an Instagram post of photos only sent and cached as its photos alone, a FloodWait in the send fallback loop goes up to the job's re-run
 
 import hashlib
 import json
@@ -269,6 +269,12 @@ class BaseDownloader(ABC):
         if files is None:
             files = list(Path(self._tempdir.name).glob("*"))
 
+        if not files and self._photo_ids:
+            # a post of photos only (Instagram): they are sent, there is no file
+            self._set_video_cache({"photos": json.dumps(self._photo_ids)})
+            self._bot_msg.edit_text(BotText.done)
+            return None
+
         if meta is None:
             meta = self.get_metadata()
 
@@ -395,7 +401,8 @@ class BaseDownloader(ABC):
                 check_quota(self._from_user)
             if cache := self._get_video_cache():
                 logging.info("Cache hit for %s", self._url)
-                meta, file_id = json.loads(cache["meta"]), json.loads(cache["file_id"])
+                # a post of photos only has neither (Instagram)
+                meta, file_id = json.loads(cache.get("meta", "{}")), json.loads(cache.get("file_id", "[]"))
                 meta["cache"] = True
                 if photos := cache.get("photos"):
                     self._send_photos(json.loads(photos))

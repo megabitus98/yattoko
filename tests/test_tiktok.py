@@ -93,7 +93,7 @@ class Photos:
 
 def test_save_photos(tmp_path):
     ydl = Photos(JPEG, PNG)
-    saved = tiktok.save_photos(ydl, [["https://photo.example/1"], ["https://photo.example/2"]], tmp_path / "photos")
+    saved = tiktok.save_photos(ydl, [["https://photo.example/1"], ["https://photo.example/2"]], tmp_path / "photos", referer="https://www.tiktok.com/")
     assert [p.name for p in saved] == ["01.jpg", "02.png"]
     assert saved[1].read_bytes() == PNG
     assert ydl.requests[0].headers["Referer"] == "https://www.tiktok.com/"
@@ -101,16 +101,16 @@ def test_save_photos(tmp_path):
 
 def test_failed_photo_url_falls_back_to_its_mirror(tmp_path):
     ydl = Photos(TransportError("reset"), JPEG)
-    tiktok.save_photos(ydl, [["https://photo.example/1", "https://mirror.example/1"]], tmp_path / "photos")
+    tiktok.save_photos(ydl, [["https://photo.example/1", "https://mirror.example/1"]], tmp_path / "photos", referer="https://www.tiktok.com/")
     assert [r.url for r in ydl.requests] == ["https://photo.example/1", "https://mirror.example/1"]
     with pytest.raises(TransportError):  # every URL of a photo failed: the last error goes up
-        tiktok.save_photos(Photos(TransportError("a"), TransportError("b")), [["https://a.example/1", "https://b.example/1"]], tmp_path / "again")
+        tiktok.save_photos(Photos(TransportError("a"), TransportError("b")), [["https://a.example/1", "https://b.example/1"]], tmp_path / "again", referer="https://www.tiktok.com/")
 
 
 def test_oversized_photo_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(tiktok, "MAX_PHOTO_BYTES", 10)
     with pytest.raises(TooLarge):
-        tiktok.save_photos(Photos(JPEG), [["https://photo.example/1"]], tmp_path / "photos")
+        tiktok.save_photos(Photos(JPEG), [["https://photo.example/1"]], tmp_path / "photos", referer="https://www.tiktok.com/")
 
 
 @pytest.fixture
@@ -135,7 +135,9 @@ def photo_post_ydl(monkeypatch):
             self.extractors.append(type(ie))
 
         def extract_info(self, url, download=True, ie_key=None, extra_info=None, process=True):
-            return {"id": "123", "title": "x", "_photos": [["https://photo.example/1"], ["https://photo.example/2"]]}
+            # the raw result names the sound as a format, as yt-dlp's TikTok extractor does
+            formats = [{"format_id": "audio", "url": "https://sound.example/a.mp3"}]
+            return {"id": "123", "title": "x", "formats": formats, "_photos": [["https://photo.example/1"], ["https://photo.example/2"]]}
 
         def process_ie_result(self, info, download=True, extra_info=None):
             sound = Path(self.params["outtmpl"]).parent / "post.mp3"
@@ -149,7 +151,7 @@ def photo_post_ydl(monkeypatch):
 def test_attempt_saves_the_photos_through_the_same_instance(photo_post_ydl, tmp_path):
     generic.attempt(PHOTO_LINK, "tiktok", "direct", {}, tmp_path)
     [ydl] = photo_post_ydl
-    assert ydl.extractors == [tiktok.TikTokIE]
+    assert tiktok.TikTokIE in ydl.extractors
     assert len(ydl.requests) == 2
     assert sorted(p.name for p in (tmp_path / tiktok.PHOTO_DIR).iterdir()) == ["01.jpg", "02.jpg"]
 
