@@ -57,9 +57,20 @@ def test_parse_ip_list():
         {"203.0.113.7", "198.51.100.1"}
     )
     assert cfg.parse_ip_list(None, "X") == frozenset()
-    with pytest.raises(cfg.ConfigError, match="OWN_PUBLIC_IPS") as excinfo:
-        cfg.parse_ip_list("203.0.113.7,home.example", "OWN_PUBLIC_IPS")
-    assert "home.example" not in str(excinfo.value)  # the list is a secret
+    # a DDNS name for a line whose address changes, in lower case
+    assert cfg.parse_ip_list("203.0.113.7, Home.Example.net.", "X") == frozenset(
+        {"203.0.113.7", "home.example.net"}
+    )
+    for bad in (
+        "http://home.example.net",
+        "home",
+        "home example.net",
+        "203.0.113.700",
+        "203.0.113",
+    ):
+        with pytest.raises(cfg.ConfigError, match="OWN_PUBLIC_IPS") as excinfo:
+            cfg.parse_ip_list(f"203.0.113.7,{bad}", "OWN_PUBLIC_IPS")
+        assert bad not in str(excinfo.value)  # the list is a secret
 
 
 def test_job_defaults():

@@ -105,6 +105,42 @@ def test_own_public_ip_refused():
         )
 
 
+def test_own_ddns_name_refuses_its_current_address():
+    # a home line with a changing address is listed by its DDNS name, looked up at every check
+    answers = {"home.example.net": ["142.250.0.7"]}
+
+    def resolver(host, port, **kwargs):
+        addresses = answers.get(host)
+        if addresses is None:
+            raise socket.gaierror(socket.EAI_NONAME, "unknown host")
+        return resolves_to(*addresses)(host, port)
+
+    own = frozenset({"home.example.net"})
+    answers["link.example"] = ["142.250.0.7"]
+    with pytest.raises(BlockedHost):
+        check_url("https://link.example/", own, resolver)
+    # the line got a new address: the old one is free again, the new one refused
+    answers["home.example.net"] = ["142.250.0.8"]
+    check_url("https://link.example/", own, resolver)
+    answers["link.example"] = ["142.250.0.8"]
+    with pytest.raises(BlockedHost):
+        check_url("https://link.example/", own, resolver)
+    # the name stops resolving: its last address stays refused
+    del answers["home.example.net"]
+    with pytest.raises(BlockedHost):
+        check_url("https://link.example/", own, resolver)
+
+
+def test_own_name_never_resolved_does_not_block_everything(caplog):
+    def resolver(host, port, **kwargs):
+        if host == "never.example.net":
+            raise socket.gaierror(socket.EAI_NONAME, "unknown host")
+        return resolves_to("142.250.0.9")(host, port)
+
+    check_url("https://link.example/", frozenset({"never.example.net"}), resolver)
+    assert "did not resolve" in caplog.text and "never.example.net" not in caplog.text
+
+
 @pytest.mark.parametrize("host", ["youtu.be", "vm.tiktok.com", "instagr.am"])
 def test_short_link_hosts_pass(host):
     assert (

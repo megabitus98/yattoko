@@ -10,6 +10,7 @@ __author__ = "Benny <benny.think@gmail.com>"
 
 import ipaddress
 import os
+import re
 from urllib.parse import urlsplit
 
 
@@ -38,16 +39,21 @@ def parse_id_list(raw: str | None, name: str) -> frozenset[int]:
 
 
 def parse_ip_list(raw: str | None, name: str) -> frozenset[str]:
-    # normalised by ipaddress, so the strings compare equal to what the host check resolves
-    ips = set()
+    # IP addresses, normalised by ipaddress so the strings compare equal to what the host check resolves, and
+    # host names (a DDNS name for a line whose address changes), in lower case; the host check looks names up
+    entries = set()
     for item in (raw or "").split(","):
         if item := item.strip():
             try:
-                ips.add(str(ipaddress.ip_address(item)))
+                entries.add(str(ipaddress.ip_address(item)))
             except ValueError:
-                # no value in the message: the list is a secret
-                raise ConfigError(f"{name} must be a comma-separated list of IP addresses") from None
-    return frozenset(ips)
+                host = item.lower().rstrip(".")
+                # the last label has a letter: a mistyped address (203.0.113.700, 203.0.113) is not a name
+                if not re.fullmatch(r"([a-z0-9-]+\.)+[a-z0-9-]*[a-z][a-z0-9-]*", host):
+                    # no value in the message: the list is a secret
+                    raise ConfigError(f"{name} must be a comma-separated list of IP addresses or host names") from None
+                entries.add(host)
+    return frozenset(entries)
 
 
 def parse_exits(raw: str | None) -> list[str]:

@@ -32,7 +32,7 @@ The NetworkPolicy denies all ingress and allows egress only to the cluster DNS (
 
 - Replace the placeholder proxy rule (`203.0.113.10/32`, port 8080) with one rule per exit in `PROXY_EXITS`, or delete it when you use no proxy. A proxy on a private address needs its own rule; the public rule does not reach it.
 - Check the DNS selector against your cluster: some distributions label the DNS pods differently.
-- The policy cannot block your own public IP address: through the router's NAT loopback it can reach port-forwarded services at home. Drop traffic from the cluster's node subnet to the router's WAN address on the router, and list static public addresses in `OWN_PUBLIC_IPS`.
+- The policy cannot block your own public IP address: through the router's NAT loopback it can reach port-forwarded services at home. Drop traffic from the cluster's node subnet to the router's WAN address on the router, and list your public addresses in `OWN_PUBLIC_IPS` (a DDNS name for a line whose address changes).
 
 ## Updates
 
