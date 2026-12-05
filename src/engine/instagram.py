@@ -8,6 +8,14 @@ from yt_dlp.extractor.instagram import InstagramIE as StockInstagramIE
 from yt_dlp.utils import traverse_obj, url_or_none
 
 
+def _sizes(media: dict) -> list[str]:
+    # A photo's URLs, the biggest first. Logged-in post data gives the sizes; without them (logged out) the order
+    # stays Instagram's, which has put the biggest first (sort() is stable).
+    candidates = traverse_obj(media, ("image_versions2", "candidates", lambda _, c: url_or_none(c["url"])))
+    candidates.sort(key=lambda c: (c.get("width") or 0) * (c.get("height") or 0), reverse=True)
+    return [c["url"] for c in candidates]
+
+
 class InstagramIE(StockInstagramIE):
     """yt-dlp's Instagram extractor; a post of photos only (one photo, or a carousel without a video) gives
     info["_photos"] (one list per photo: its sizes, the biggest first) and no formats.
@@ -28,11 +36,7 @@ class InstagramIE(StockInstagramIE):
         media = traverse_obj(item, ("carousel_media", ..., {dict})) or [item]
         if any(m.get("video_versions") or m.get("video_dash_manifest") for m in media):
             return info
-        photos = [
-            urls
-            for m in media
-            if (urls := traverse_obj(m, ("image_versions2", "candidates", ..., "url", {url_or_none})))
-        ]
+        photos = [urls for m in media if (urls := _sizes(m))]
         if not photos or len(photos) != len(media):
             return info
         self._photos_only = True

@@ -4,7 +4,7 @@
 # ytdlbot - config.py
 # 8/28/21 15:01
 #
-# Modified 2026 by megabitus98 (fork): strict parsing (ID lists, booleans, integers), feature switches, DATA_DIR, check_paths, COOKIES_DIR, MAX_PARALLEL_JOBS, TMP_BUDGET, JOB_TIMEOUT, OWN_PUBLIC_IPS, PROXY_EXITS and PROXY_PIN instead of YT_DLP_PROXY, no values in ConfigError messages, upstream's VIP, rclone and ffmpeg settings restored (RCLONE_PATH read from RCLONE_PATH), ENABLE_FFMPEG drives the H.264 conversion, REENCODE_MAX_SECONDS, REDIS_PASSWORD and REDIS_DB, APP_VERSION, APP_RELEASE_TITLE and APP_RELEASE_URL
+# Modified 2026 by megabitus98 (fork): strict parsing (ID lists, booleans, integers), feature switches, DATA_DIR, check_paths, COOKIES_DIR, MAX_PARALLEL_JOBS, TMP_BUDGET, JOB_TIMEOUT, OWN_PUBLIC_IPS, PROXY_EXITS and PROXY_PIN instead of YT_DLP_PROXY, no values in ConfigError messages, upstream's VIP, rclone and ffmpeg settings restored (RCLONE_PATH read from RCLONE_PATH), ENABLE_FFMPEG drives the H.264 conversion, REENCODE_MAX_SECONDS, REDIS_PASSWORD and REDIS_DB, APP_VERSION, APP_RELEASE_TITLE and APP_RELEASE_URL, INSTAGRAM_USERNAME, INSTAGRAM_PASSWORD and INSTAGRAM_TOTP_SEED
 
 __author__ = "Benny <benny.think@gmail.com>"
 
@@ -147,6 +147,11 @@ APP_RELEASE_TITLE = _raw("APP_RELEASE_TITLE") or ""
 APP_RELEASE_URL = _raw("APP_RELEASE_URL") or ""
 # one Netscape cookies file per site: <COOKIES_DIR>/instagram.txt, youtube.txt, tiktok.txt, ...
 COOKIES_DIR = _raw("COOKIES_DIR") or "/cookies"
+# Instagram auto-login (engine/instagram_session.py) with a spare account; off while the username or password is blank.
+# The TOTP seed is the key an authenticator app is given (spaces allowed); blank when the account has no 2FA.
+INSTAGRAM_USERNAME = _raw("INSTAGRAM_USERNAME")
+INSTAGRAM_PASSWORD = _raw("INSTAGRAM_PASSWORD")
+INSTAGRAM_TOTP_SEED = _raw("INSTAGRAM_TOTP_SEED")
 
 AUDIO_FORMAT = _raw("AUDIO_FORMAT") or "m4a"
 PREFERRED_AUDIO_LANG = _raw("PREFERRED_AUDIO_LANG") or ""

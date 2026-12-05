@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - generic.py
-# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py), TikTok photo posts: /photo/ links read by engine/tiktok.py, photos saved next to the sound and sent with a slideshow video of them, Instagram posts of photos only (engine/instagram.py) sent as their photos
+# Modified 2026 by megabitus98 (fork): Node and Deno for JavaScript challenges, no verbose mode or options log, yt-dlp output through the redacting root logger, build_format_options (H.264 first, PREFERRED_AUDIO_LANG instead of Russian audio), English texts, per-site cookies from COOKIES_DIR as in-memory copies (no BROWSERS), attempt(): extract, refuse playlists and live streams, then download in the same YoutubeDL (no playlist_items), Google Drive source format, audio language matches region tags, settings by user ID, host check before every attempt, socket timeout, oversized files retried a quality lower, owner notice when the Instagram cookies stopped working, exits tried recorded, PROXY_EXITS tried in order on blocked errors (pinned sites never fall back), single files before audio-only, quality limit on the smaller side (res sort), Instagram single file first, TikTok H.265 first, ENABLE_FFMPEG: short videos take the best picture up to the quality setting and VP9/AV1 is converted to H.264 (transcode.py), TikTok photo posts: /photo/ links read by engine/tiktok.py, photos saved next to the sound and sent with a slideshow video of them, Instagram posts of photos only (engine/instagram.py) sent as their photos, Instagram auto-login (engine/instagram_session.py): the session as cookies, renewed in the background, one retry without it after a failed read
 
 import logging
 import os
@@ -29,7 +29,7 @@ from config import (
     REENCODE_MAX_SECONDS,
 )
 
-from engine import instagram, tiktok, transcode
+from engine import instagram, instagram_session, tiktok, transcode
 from engine.base import BaseDownloader
 from engine.cookies import cookie_options, instagram_session_present
 from engine.errors import RefusedContent, classify, tell_owners
@@ -132,6 +132,7 @@ def attempt(
     tmpdir: Path,
     on_cookies_expired: Callable[[], None] | None = None,
     choose: Callable[[dict], dict | None] | None = None,
+    login: bool = True,
 ) -> dict:
     # One YoutubeDL per attempt: extraction and download through the same exit (YouTube media URLs
     # are tied to the extracting IP), and a fresh in-memory cookies copy for this instance only.
@@ -143,7 +144,12 @@ def attempt(
         "match_filter": single_video_only,
         "outtmpl": (tmpdir / "%(title).70s.%(ext)s").as_posix(),
     }
-    cookies = cookie_options(Path(COOKIES_DIR), site)
+    if not login:
+        cookies = {}  # the retry without the Instagram login, after a read with it failed
+    elif site == "instagram" and (auto := instagram_session.cookie_options()):
+        cookies = auto  # the auto-login session beats a cookies file
+    else:
+        cookies = cookie_options(Path(COOKIES_DIR), site)
     with yt_dlp.YoutubeDL(params | cookies) as ydl:
         # takes the stock TikTok extractor's place: /photo/ links too, and a photo post's photo URLs
         ydl.add_info_extractor(tiktok.TikTokIE())
@@ -304,22 +310,47 @@ class YoutubeDownload(BaseDownloader):
     def _attempt(self, site: str, exit: str, ydl_opts: dict, tmpdir: Path, choose=None):
         self._quality_first = False  # _choose() sets it when it picks the quality-first options
         self._video_formats_offered = 0  # and this, from the extracted format list
-        # the result names the downloaded file (requested_downloads), which a photo post's video needs
-        self._result = attempt(
-            self._url,
-            site,
-            exit,
-            ydl_opts,
-            tmpdir,
-            on_cookies_expired=lambda: tell_owners(
-                self._client,
-                self._url,
-                "cookies_expired",
-                BotText.owner_cookies_expired.format(site=site),
-                self._exits_tried,
-            ),
-            choose=choose,
-        )
+        # With Instagram auto-login a dead or missing session is renewed in the background (the next link has it),
+        # and a failed read with the login is tried once without it: yt-dlp falls back on its own only when
+        # Instagram redirects to the login page, so a challenged account would otherwise fail every link.
+        auto = site == "instagram" and instagram_session.enabled()
+        login_failed = lambda details: tell_owners(self._client, self._url, "login_failed", details, self._exits_tried)
+        if auto and not instagram_session.cookie_options():
+            instagram_session.refresh_later(login_failed)
+
+        def expired():
+            if auto:
+                instagram_session.refresh_later(login_failed)
+            else:
+                tell_owners(
+                    self._client,
+                    self._url,
+                    "cookies_expired",
+                    BotText.owner_cookies_expired.format(site=site),
+                    self._exits_tried,
+                )
+
+        def run(login=True):
+            # the result names the downloaded file (requested_downloads), which a photo post's video needs
+            self._result = attempt(
+                self._url, site, exit, ydl_opts, tmpdir, on_cookies_expired=expired, choose=choose, login=login
+            )
+
+        failed_with_login = False
+        try:
+            run()
+        except yt_dlp.utils.DownloadError:
+            if not (auto and instagram_session.cookie_options()):
+                raise
+            failed_with_login = True
+        if failed_with_login:
+            # outside the except block: if this one fails too, the logged-in error (the account's challenge or
+            # login text) must not reach classify() through __context__
+            logging.warning("%s failed with the Instagram login, trying once without it", self._url)
+            instagram_session.refresh_later(login_failed)
+            shutil.rmtree(tmpdir)
+            tmpdir.mkdir()
+            run(login=False)
 
     def _convert_all(self, site: str, exit: str, ydl_opts: dict, tmpdir: Path):
         if not self._converts():

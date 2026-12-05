@@ -46,6 +46,18 @@ def test_single_photo_post_gives_its_photo():
     assert not info["formats"]
 
 
+def test_photo_sizes_biggest_first_when_known():
+    # logged-in post data gives the sizes, and Instagram's order is not promised
+    item = product({"pk": "1", "media_type": 1, "image_versions2": {"candidates": [
+        {"url": "https://photo.example/640.jpg", "width": 640, "height": 800},
+        {"url": "https://photo.example/1440.jpg", "width": 1440, "height": 1800},
+        {"url": "https://photo.example/150.jpg", "width": 150, "height": 150},
+    ]}})
+    assert extract(item)["_photos"] == [
+        ["https://photo.example/1440.jpg", "https://photo.example/640.jpg", "https://photo.example/150.jpg"]
+    ]
+
+
 def test_carousel_of_photos_is_one_post():
     info = extract(product(photo(1), photo(2), photo(3)))
     assert [urls[0] for urls in info["_photos"]] == [f"https://photo.example/{n}-1080.jpg" for n in (1, 2, 3)]

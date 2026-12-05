@@ -24,6 +24,7 @@ dependencies = [
     "ffmpeg-python",
     "tqdm",
     "apscheduler>=3.11.3",
+    "instagrapi==3.2.26",
 ]
 
 [dependency-groups]

@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - errors.py
-# Modified 2026 by megabitus98 (fork): new file, download errors sorted into login_required/blocked/unavailable/other, RefusedContent for playlists and live streams, links refused by the host check are unavailable, tell_owners for the owner notices
+# Modified 2026 by megabitus98 (fork): new file, download errors sorted into login_required/blocked/unavailable/other, RefusedContent for playlists and live streams, links refused by the host check are unavailable, tell_owners for the owner notices, the owner notice counts the Instagram auto-login session as cookies
 
 import re
 from collections.abc import Iterable
@@ -15,6 +15,7 @@ from yt_dlp.utils import GeoRestrictedError
 
 from config import COOKIES_DIR, OWNERS, BotText
 from engine.cookies import cookie_options
+from engine import instagram_session
 from engine.sites import site_for_url
 from utils.netcheck import BlockedHost
 from utils.notify import notify_owners
@@ -129,5 +130,5 @@ def site_name(url: str | None) -> str:
 def tell_owners(client, url: str | None, kind: str, details: str, exits: Iterable[str] = ()) -> None:
     # The owner notice for a failed link, at most one per site and kind a day (utils/notify.py)
     site = site_for_url(url or "")
-    cookies = bool(cookie_options(Path(COOKIES_DIR), site))
+    cookies = bool(cookie_options(Path(COOKIES_DIR), site)) or (site == "instagram" and bool(instagram_session.cookie_options()))
     notify_owners(client, OWNERS, site, kind, details, cookies=cookies, exits=exits)

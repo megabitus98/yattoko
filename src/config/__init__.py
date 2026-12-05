@@ -2,7 +2,7 @@
 # coding: utf-8
 
 # ytdlbot - __init__.py.py
-# Modified 2026 by megabitus98 (fork): root log handler redacts secrets, HTTP client loggers at WARNING
+# Modified 2026 by megabitus98 (fork): root log handler redacts secrets, HTTP client loggers at WARNING (instagrapi's too)
 
 import logging
 
@@ -22,6 +22,6 @@ _log_handler.setFormatter(
     )
 )
 logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
-# they log request URLs at INFO
-for _name in ("httpx", "httpcore", "urllib3"):
+# they log request URLs at INFO (instagrapi: its requests, with the account in them)
+for _name in ("httpx", "httpcore", "urllib3", "instagrapi", "private_request", "public_request"):
     logging.getLogger(_name).setLevel(logging.WARNING)
